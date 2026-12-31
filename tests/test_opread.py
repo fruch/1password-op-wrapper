@@ -57,6 +57,27 @@ class OpreadTests(unittest.TestCase):
         executable.chmod(0o700)
         return executable
 
+    def test_queued_request_waits_for_the_earlier_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"XDG_RUNTIME_DIR": directory}
+            first, second = opread._ReadContext(), opread._ReadContext(timeout=0.2)
+            first.wait_turn(env)
+            with self.assertRaises(opread.OpreadTimeoutError):
+                second.wait_turn(env)
+            second.close()
+            first.close()
+            third = opread._ReadContext(timeout=5)
+            third.wait_turn(env)
+            third.close()
+
+    def test_queue_is_opt_in(self):
+        for env, turns in (({}, 0), ({"OPREAD_QUEUE": "1"}, 1)):
+            with self.subTest(env=env), \
+                 mock.patch.object(opread._ReadContext, "wait_turn") as wait_turn, \
+                 mock.patch.object(opread, "_run_gui_child", return_value=b"secret"):
+                self.assertEqual(opread.read("op://vault/item/key", env=env), b"secret")
+                self.assertEqual(wait_turn.call_count, turns)
+
     def test_resolver_finds_and_validates_path_selected_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             executable = self.make_fake_op(directory)
