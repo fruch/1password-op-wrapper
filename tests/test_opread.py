@@ -44,6 +44,55 @@ class OpreadTests(unittest.TestCase):
         self.op_resolver.start()
         self.addCleanup(self.op_resolver.stop)
 
+    def read_with_overlay(self, env, overlay_error=None):
+        """Return (output, overlay commands, overlay children, stopped children)."""
+        overlays, children, stopped = [], [], []
+
+        def popen(command, **_kwargs):
+            child = Child(0)
+            if command[1].endswith("overlay.py"):
+                if overlay_error:
+                    raise overlay_error
+                overlays.append(command)
+                children.append(child)
+            else:
+                child.communicate = lambda timeout=None: (b"secret", None)
+            return child
+
+        with mock.patch.object(opread.subprocess, "Popen", side_effect=popen), \
+             mock.patch.object(opread, "terminate_process_group",
+                               side_effect=lambda child, deadline=None: stopped.append(child)):
+            output = opread.read("op://vault/item/key", "backup", env=env)
+        return output, overlays, children, stopped
+
+    def test_overlay_is_off_by_default(self):
+        output, overlays, _, _ = self.read_with_overlay({})
+        self.assertEqual((output, overlays), (b"secret", []))
+
+    def test_overlay_shows_request_and_reason_and_is_stopped(self):
+        output, overlays, children, stopped = self.read_with_overlay({"OPREAD_OVERLAY": "1"})
+        self.assertEqual(output, b"secret")
+        self.assertEqual([command[2:] for command in overlays], [[str(os.getpid()), "READ SECRET: item > key (vault vault)", "backup"]])
+        self.assertIn(children[0], stopped)
+
+    def test_overlay_title_for_each_operation(self):
+        title = opread._overlay_title
+        self.assertEqual(title("read", "item/section/key", "op://v/item/section/key", None),
+                         "READ SECRET: item > section/key (vault v)")
+        self.assertEqual(title("item-get", "WHOLE ITEM: item", "item", "v"), "READ ITEM item (vault v)")
+        self.assertEqual(title("vault-list", "LIST VAULTS", None, None), "LIST VAULTS (names only)")
+
+    def test_overlay_rows(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        from lib.overlay import parse_rows
+        self.assertEqual(parse_rows("backup\nstep 2\nScript: a: b"),
+                         [("Reason", "backup"), ("", "step 2"), ("Script", "a: b")])
+
+    def test_overlay_start_failure_does_not_fail_the_read(self):
+        output, _, _, _ = self.read_with_overlay({"OPREAD_OVERLAY": "1"}, OSError("no overlay"))
+        self.assertEqual(output, b"secret")
+
     def make_fake_op(self, directory, version="2.41.1", help_text="1Password CLI brings 1Password to your terminal."):
         executable = Path(directory) / "op"
         executable.write_text(

@@ -811,6 +811,29 @@ def _parse_list_json(output):
     return value
 
 
+def _overlay_title(operation, request, reference, vault):
+    """Say what is requested in words. Unlike the label, this includes the vault."""
+    if operation == _FIELD:
+        vault = reference[len("op://"):].partition("/")[0]
+        title = "READ SECRET: " + request.replace("/", " > ", 1)
+    elif operation == _ITEM_GET:
+        title = "READ ITEM " + request.removeprefix("WHOLE ITEM: ")
+    else:
+        title = request + " (names only)"
+    return title + (f" (vault {vault})" if vault else "")
+
+
+def _start_overlay(context, python, title, reason, env):
+    """Show the request on screen until context.close(). Best effort: the read works without it."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay.py")
+    try:
+        context.spawn([python, script, str(os.getpid()), title, reason or ""],
+                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      start_new_session=True, env=env)
+    except OSError:
+        pass
+
+
 def _run_gui_child(context, args, env, *, inherit_stderr):
     env.pop(_GUI_DIAGNOSTIC_FD, None)
     reader = None
@@ -886,11 +909,10 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
                 if not usable:
                     item_title = None
             if is_field:
-                label = display_label(reference, reason, item_title=item_title)
+                request = display_label(reference, item_title=item_title)
             else:
-                label = "WHOLE ITEM: " + (item_title if item_title is not None else reference) if operation == _ITEM_GET else _LIST_COMMANDS[operation][1]
-                if reason is not None:
-                    label += ": " + reason
+                request = "WHOLE ITEM: " + (item_title if item_title is not None else reference) if operation == _ITEM_GET else _LIST_COMMANDS[operation][1]
+            label = request + (": " + reason if reason is not None else "")
             identity = desktop_identity(label)
         except (ValueError, UnicodeError, TypeError, AttributeError) as exc:
             if context.diagnostics:
@@ -935,6 +957,9 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
             args += ["--gui-item-child", reference, label, op_path, vault, account or ""]
         else:
             args += ["--gui-list-child", operation, label, op_path, vault or "", account or ""]
+        if env.get("OPREAD_OVERLAY") == "1":
+            title = _overlay_title(operation, request, reference, vault)
+            _start_overlay(context, source_python, title, reason, child_env)
         output = _run_gui_child(context, args, child_env, inherit_stderr=is_field and context.diagnostics)
         context.check()
         if not is_field:

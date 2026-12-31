@@ -24,6 +24,16 @@ Field reads label the request with the item path, for example `password-item/key
 
 `item get` requires `--vault` and retrieves every field in the item. `item list` returns item summaries and excludes archived items by default, subject to the CLI environment. Both accept `--account`, as does `vault list`. `account list` only accepts `--reason`. These commands validate the JSON response and write its original bytes to stdout.
 
+## On-screen overlay
+
+Set `OPREAD_OVERLAY=1` to also show the full request, including its vault, and the reason in a card at the top of the screen. It helps when the prompt cuts off a long label:
+
+```sh
+OPREAD_OVERLAY=1 ./op-wrapper.py 'op://private/password-item/key' 'provided reason for request'
+```
+
+Each `Label: value` line of the reason becomes its own row. The card appears when a request is still pending after two seconds, so requests that need no approval normally do not show it. It closes when the request ends, never takes keyboard focus, and hides when clicked. It needs X11 or XWayland; if it cannot start, the request continues without it. The Python functions read the variable from `env`, or from the process environment when `env` is omitted.
+
 ## Python usage
 
 With the repository on Python's import path, call from the main thread or a worker thread:
