@@ -62,6 +62,24 @@ Cleanup sends TERM then KILL to each acquired helper/probe process group and sha
 
 The CLI buffers the complete credential in memory and writes it to standard output only after a successful read; partial output from a failed read is suppressed. Large credentials therefore require corresponding memory. A later output write failure can still leave a partial write.
 
+## Messages from your scripts
+
+A script can add its own text to the label without changing the command that reads the secret. The variable is inherited, so it also reaches calls made by other tools the script starts:
+
+```sh
+export OPREAD_MESSAGE='nightly backup, step 2'
+./op-wrapper.py 'op://private/password-item/key' 'read the bucket key'
+# password-item/key: read the bucket key | nightly backup, step 2
+```
+
+To compute the text for every request, set `OPREAD_MESSAGE_HOOK` to the absolute path of an executable. Each line it prints is added after `OPREAD_MESSAGE`. [`examples/caller-message`](examples/caller-message) reports the Claude Code, tmux, Zellij, or screen session, the calling scripts, the command, and the folder. It masks values that look like secrets in the command, such as `token=...`, but cannot recognize every secret:
+
+```sh
+export OPREAD_MESSAGE_HOOK="$PWD/examples/caller-message"
+```
+
+Each source adds at most eight lines of 300 characters, and control and invisible formatting characters are removed. A hook that fails, or runs longer than two seconds, adds nothing and the request continues. The hook runs with your permissions before each request. The text is a claim by the caller, not a verified identity, and like the reason it appears in process and desktop metadata, so do not put secrets in it. The Python functions read both variables from `env`, or from the process environment when `env` is omitted.
+
 ## Prompt comparison
 
 Screenshots use made-up references (`op://private/item/key` for `op read` and `op://private/password-item/key` for `opread`); the vault name was replaced with “YourVaultName” and the account icon removed for privacy. Both prompts were dismissed without approval.
@@ -83,7 +101,7 @@ Screenshots use made-up references (`op://private/item/key` for `op read` and `o
 - [ ] Explore making the helper window less visible (hidden, floating, or 1×1), or document window-manager support.
 
   Setting `set_resizable(False)` was observed to make 1Password show `footclient` instead of the requested description. The helper leaves resizing enabled; the underlying mechanism is not confirmed.
-- [ ] Consider detecting and showing the original calling client (for example, Codex).
+- [ ] Consider detecting and showing the original calling client (for example, Codex) without the message hook.
 - [ ] Test and adjust for macOS.
 - [ ] Provide a thin, transparent wrapper that can replace `op` for existing commands and scripts.
 - [ ] Support existing `op` flags and options.
