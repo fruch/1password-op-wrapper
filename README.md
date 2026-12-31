@@ -128,7 +128,7 @@ Several scripts or agents can ask at once, and it is then hard to tell which pro
 Scripts often use references such as `op://vault/<26-character ID>/<ID>`, which say nothing in a prompt. Point `OPREAD_NAMES` at a file with one `ID NAME` pair per line to show names in the label:
 
 ```
-abcdefghijklmnopqrstuvwxyz AWS Access Key
+abcdefghijklmnopqrstuvwxyz Docker Hub
 ```
 
 `op` still receives the original reference. The names are only as correct as the file, and like the rest of the label they appear in process and desktop metadata. A missing file changes nothing.
