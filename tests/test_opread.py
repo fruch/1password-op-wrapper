@@ -63,6 +63,19 @@ class OpreadTests(unittest.TestCase):
             with mock.patch.dict(opread.os.environ, {"PATH": directory}, clear=False):
                 self.assertEqual(REAL_RESOLVE_OP(), (str(executable.resolve()), "2.41.1"))
 
+    def test_ids_are_shown_by_name_and_requested_by_id(self):
+        known, unknown = "a" * 26, "b" * 26
+        with tempfile.TemporaryDirectory() as directory:
+            names = Path(directory) / "names"
+            names.write_text(f"# comment\n{known} AWS Access Key\n{unknown}\n")
+            env = {"OPREAD_NAMES": str(names)}
+            with mock.patch.object(opread, "_run_gui_child", return_value=b"secret") as run:
+                opread.read(f"op://vault/{known}/{unknown}", "backup", env=env)
+        args = run.call_args.args[1]
+        self.assertEqual(args[3:5], [f"op://vault/{known}/{unknown}", f"AWS Access Key/{unknown}: backup"])
+        self.assertEqual(opread.named(known, {"OPREAD_NAMES": "/nonexistent"}), known)
+        self.assertEqual(opread.named(known, {}), known)
+
     def test_resolver_rejects_impostor_with_plausible_version(self):
         with tempfile.TemporaryDirectory() as directory:
             self.make_fake_op(directory, help_text="A generic command line tool.")
