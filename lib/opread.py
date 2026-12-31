@@ -858,6 +858,22 @@ def _parse_json(output):
     return json.loads(output.decode("utf-8"), parse_constant=reject_constant)
 
 
+def log_request(label, env):
+    """Append the label to the OPREAD_LOG file, readable only by the user. Best effort."""
+    path = env.get("OPREAD_LOG")
+    if not path:
+        return
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{os.getpid()}] {' | '.join(label.splitlines())}\n"
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        try:
+            os.write(fd, line.encode("utf-8", errors="replace"))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        pass
+
+
 def _parse_item_json(output):
     value = _parse_json(output)
     if not isinstance(value, dict):
@@ -1013,6 +1029,7 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
         shutil.copyfile(source_python, executable)
         context.check()
         os.chmod(executable, 0o700)
+        log_request(label, env)
         child_env = {k: v for k, v in env.items() if not k.startswith("PYTHON")}
         child_env["PYTHONHOME"] = python_home
         child_env["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true"
