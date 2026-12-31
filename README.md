@@ -34,6 +34,19 @@ OPREAD_OVERLAY=1 ./op-wrapper.py 'op://private/password-item/key' 'provided reas
 
 Each `Label: value` line of the reason becomes its own row. The card appears when a request is still pending after two seconds, so requests that need no approval normally do not show it. It closes when the request ends, never takes keyboard focus, and hides when clicked. It needs X11 or XWayland; if it cannot start, the request continues without it. The Python functions read the variable from `env`, or from the process environment when `env` is omitted.
 
+### Change how the overlay looks
+
+Put `overlay.ini` and `overlay.css` in `~/.config/op-wrapper`, or in the folder named by `OPREAD_OVERLAY_CONFIG`. `overlay.ini` sets the width, position, row order, row names, hidden rows, and title wording. `overlay.css` is GTK CSS with the classes `title`, `key`, and `value`.
+
+```sh
+mkdir -p ~/.config/op-wrapper
+python3 lib/overlay.py --print-config > ~/.config/op-wrapper/overlay.ini
+echo 'window { background: #1e293b; } label { color: #f8fafc; }' > ~/.config/op-wrapper/overlay.css
+python3 lib/overlay.py --preview
+```
+
+A mistake in either file is shown as an extra row, and the request is still displayed.
+
 ## Python usage
 
 With the repository on Python's import path, call from the main thread or a worker thread:

@@ -89,6 +89,21 @@ class OpreadTests(unittest.TestCase):
         self.assertEqual(parse_rows("backup\nstep 2\nScript: a: b"),
                          [("Reason", "backup"), ("", "step 2"), ("Script", "a: b")])
 
+    def test_overlay_config(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        from lib import overlay
+        rows = [("Reason", "a"), ("", "b"), ("Script", "s"), ("Folder", "f")]
+        self.assertEqual(overlay.customize("T", rows, ""), ("T", rows, 820, "top"))
+        text = "[card]\nwidth = 500\nposition = bottom-left\n[rows]\nScript = Asked by\nFolder =\n[wording]\nREAD = Read\n"
+        self.assertEqual(overlay.customize("READ x", rows, text),
+                         ("Read x", [("Asked by", "s"), ("Reason", "a"), ("", "b")], 500, "bottom-left"))
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.dict(os.environ, {"OPREAD_OVERLAY_CONFIG": directory}):
+            Path(directory, "overlay.ini").write_text("[card]\nwidth = wide\n")
+            title, shown, *place = overlay.load("T", "Script: s")
+        self.assertEqual((title, shown[0], shown[1][0], place), ("T", ("Script", "s"), "Config error", [820, "top"]))
+
     def test_overlay_start_failure_does_not_fail_the_read(self):
         output, _, _, _ = self.read_with_overlay({"OPREAD_OVERLAY": "1"}, OSError("no overlay"))
         self.assertEqual(output, b"secret")
