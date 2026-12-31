@@ -415,6 +415,7 @@ class _ReadContext:
         self.children = []
         self.cleanup_remaining = 5.0
         self.cleanup_failed = False
+        self.queue = None
 
     def check(self):
         if self.pending is not None and self.pending["signal"] is not None:
@@ -476,9 +477,24 @@ class _ReadContext:
             self.cleanup_remaining = max(0, self.cleanup_remaining - (time.monotonic() - started))
         return output
 
+    def wait_turn(self, env):
+        """Wait until no other queued request is pending. close() lets the next one start."""
+        path = os.path.join(env.get("XDG_RUNTIME_DIR") or tempfile.gettempdir(), f"opread-{os.getuid()}.lock")
+        self.queue = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        while True:
+            self.check()
+            try:
+                fcntl.flock(self.queue, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                time.sleep(0.05)
+
     def close(self):
         for child in self.children[:]:
             self.cleanup(child)
+        if self.queue is not None:
+            os.close(self.queue)
+            self.queue = None
 
 
 def neutralize_stdout():
@@ -967,6 +983,8 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
 
         op_path, _op_version = resolve_op(env, _context=context)
         context.check()
+        if env.get("OPREAD_QUEUE") == "1":
+            context.wait_turn(env)
         tempdir = tempfile.mkdtemp(prefix="opread-python-")
         context.check()
         os.chmod(tempdir, 0o700)

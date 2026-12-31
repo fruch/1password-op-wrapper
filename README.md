@@ -98,6 +98,10 @@ Screenshots use made-up references (`op://private/item/key` for `op read` and `o
 | --- | --- |
 | ![Plain op read prompt](docs/images/op-read-prompt.png) | ![opread prompt showing password-item/key: provided reason for request](docs/images/opread-prompt.png) |
 
+## One request at a time
+
+Several scripts or agents can ask at once, and it is then hard to tell which prompt belongs to which request. Set `OPREAD_QUEUE=1` to make a request wait until earlier queued requests by the same user are finished. Waiting counts toward `timeout` and can be cancelled. The CLI has no timeout and waits until its turn. Only callers that set the variable wait for each other.
+
 ## Limits
 
 - The label provides context only. It does not restrict an approval to an item or field. 1Password controls authorization scope and session reuse; see [CLI app integration security](https://www.1password.dev/cli/app-integration-security).
