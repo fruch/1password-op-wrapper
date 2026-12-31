@@ -140,7 +140,6 @@ abcdefghijklmnopqrstuvwxyz AWS Access Key
   Setting `set_resizable(False)` was observed to make 1Password show `footclient` instead of the requested description. The helper leaves resizing enabled; the underlying mechanism is not confirmed.
 - [ ] Consider detecting and showing the original calling client (for example, Codex) without the message hook.
 - [ ] Test and adjust for macOS.
-- [ ] Provide a thin, transparent wrapper that can replace `op` for existing commands and scripts.
 - [ ] Support existing `op` flags and options.
 
 ## Request log
@@ -152,6 +151,12 @@ Set `OPREAD_LOG` to a file path to append the time, process ID, and label of eve
 - Validates the reference or selectors and optional reason and checks the `op` executable on `PATH`.
 - Starts a temporary GTK helper with the request label as its window and application identity. The executable uses a filesystem-safe, length-limited name.
 - Runs the fixed `op` command as the helper's child, closes the window 300 ms later, forwards output and exit status, and removes the temporary helper afterward. The prompt label with delayed closure still needs verification.
+
+## Drop-in `op`
+
+`drop-in/op` can take the place of `op` for existing scripts and tools, which then need no changes. It shows the overlay and then becomes the real `op`, so every flag, stdin, output, exit status, and session reuse work as usual. The 1Password prompt keeps its usual text. [INSTALL.md](INSTALL.md) has the setup steps.
+
+With the drop-in, the overlay is on and requests wait for each other without further settings. `OPREAD_OVERLAY=0` turns it off. `OPREAD_MESSAGE_HOOK`, `OPREAD_NAMES`, and `OPREAD_LOG` default to `~/.config/op-wrapper/message-hook` (or `examples/caller-message`), `~/.config/op-wrapper/names`, and `~/.local/state/op-wrapper.log`.
 
 ## Flag reference
 

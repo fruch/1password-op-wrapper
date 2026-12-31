@@ -2,6 +2,7 @@
 """On-screen card describing a pending request.
 
 Usage: overlay.py PARENT_PID TITLE TEXT    what opread.py runs
+       overlay.py --watch PID TITLE TEXT   what the drop-in op runs: close when PID ends or starts a command
        overlay.py --preview                show a sample card for 8 seconds
        overlay.py --print-config           print the default overlay.ini
 
@@ -133,12 +134,30 @@ def build(title, rows, width, position):
     return window
 
 
+def waiting(pid):
+    """True while op runs and has not started the command of "op run" yet."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as file:
+            if file.read().rsplit(")", 1)[1].split()[0] == "Z":
+                return False
+        for thread in os.listdir(f"/proc/{pid}/task"):
+            with open(f"/proc/{pid}/task/{thread}/children", encoding="ascii") as file:
+                if file.read().strip():
+                    return False
+    except FileNotFoundError:
+        return os.path.exists(f"/proc/{pid}")  # A thread ended meanwhile, or op did.
+    except OSError:
+        return False
+    return True
+
+
 def main():
     if sys.argv[1:] == ["--print-config"]:
         print(DEFAULTS, end="")
         return 0
     preview = sys.argv[1:] == ["--preview"]
-    parent, title, text = (os.getppid(), *SAMPLE) if preview else sys.argv[1:]
+    watch = sys.argv[1:2] == ["--watch"]
+    parent, title, text = (os.getppid(), *SAMPLE) if preview else sys.argv[2 if watch else 1:]
     # Wayland does not let a client place its own window; XWayland does.
     os.environ["GDK_BACKEND"] = "x11"
     import gi
@@ -153,7 +172,10 @@ def main():
     if preview:
         GLib.timeout_add_seconds(8, Gtk.main_quit)
     # The parent normally stops this process. This covers a parent that was killed.
-    GLib.timeout_add(500, lambda: os.getppid() == int(parent) or Gtk.main_quit())
+    if watch:
+        GLib.timeout_add(100, lambda: waiting(parent) or Gtk.main_quit())
+    else:
+        GLib.timeout_add(500, lambda: os.getppid() == int(parent) or Gtk.main_quit())
     Gtk.main()
     return 0
 

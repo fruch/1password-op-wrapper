@@ -1033,6 +1033,7 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
         child_env = {k: v for k, v in env.items() if not k.startswith("PYTHON")}
         child_env["PYTHONHOME"] = python_home
         child_env["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true"
+        child_env["_OPREAD_NESTED"] = "1"  # The drop-in op must not describe this request again.
         label = label.replace("\n", " | ")
         args = [executable, os.path.abspath(__file__)]
         if is_field:
@@ -1042,7 +1043,7 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
         else:
             args += ["--gui-list-child", operation, label, op_path, vault or "", account or ""]
         if env.get("OPREAD_OVERLAY") == "1":
-            title = _overlay_title(operation, request, reference, vault)
+            title = named(_overlay_title(operation, request, reference, vault), env)
             _start_overlay(context, source_python, title, reason, child_env)
         output = _run_gui_child(context, args, child_env, inherit_stderr=is_field and context.diagnostics)
         context.check()
