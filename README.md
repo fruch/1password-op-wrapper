@@ -36,7 +36,7 @@ Each `Label: value` line of the reason becomes its own row. The card appears whe
 
 ### Change how the overlay looks
 
-Put `overlay.ini` and `overlay.css` in `~/.config/op-wrapper`, or in the folder named by `OPREAD_OVERLAY_CONFIG`. `overlay.ini` sets the width, position, row order, row names, hidden rows, and title wording. `overlay.css` is GTK CSS with the classes `title`, `key`, and `value`.
+Put `overlay.ini` and `overlay.css` in `~/.config/op-wrapper`, or in the folder named by `OPREAD_OVERLAY_CONFIG`. `overlay.ini` sets the width, position, row order, row names, hidden rows, and title wording. `overlay.css` is GTK CSS with the classes `title`, `key`, and `value`. Each value also has a class named after its row, such as `command` or `claude-session`.
 
 ```sh
 mkdir -p ~/.config/op-wrapper
@@ -120,7 +120,7 @@ Several scripts or agents can ask at once, and it is then hard to tell which pro
 - The label provides context only. It does not restrict an approval to an item or field. 1Password controls authorization scope and session reuse; see [CLI app integration security](https://www.1password.dev/cli/app-integration-security).
 - `op-wrapper.py` supports field reads and the four JSON commands shown above. Each command accepts only its documented arguments. A reason must be 1–128 UTF-8 bytes and must not start with `-` or be `.` or `..`.
 - The item path and reason appear in process and desktop metadata. Do not put secrets in either.
-- The GUI helper uses a transparent, undecorated window in the graphical session. The Linux Wayland/Sway path has been exercised; X11 has not been verified live.
+- The GUI helper uses a transparent, undecorated window in the graphical session. It uses X11 or XWayland when `DISPLAY` is set, because 1Password on GNOME Wayland did not show the label of a native Wayland window. `GDK_BACKEND=wayland` restores the Wayland window, which has been exercised on Sway.
 - `make check` probes the CLI and runtime without reading credentials. `make test` runs offline tests.
 
 ## Names instead of IDs
@@ -157,6 +157,20 @@ Set `OPREAD_LOG` to a file path to append the time, process ID, and label of eve
 `drop-in/op` can take the place of `op` for existing scripts and tools, which then need no changes. It shows the overlay and then becomes the real `op`, so every flag, stdin, output, exit status, and session reuse work as usual. The 1Password prompt keeps its usual text. [INSTALL.md](INSTALL.md) has the setup steps.
 
 With the drop-in, the overlay is on and requests wait for each other without further settings. `OPREAD_OVERLAY=0` turns it off. `OPREAD_MESSAGE_HOOK`, `OPREAD_NAMES`, and `OPREAD_LOG` default to `~/.config/op-wrapper/message-hook` (or `examples/caller-message`), `~/.config/op-wrapper/names`, and `~/.local/state/op-wrapper.log`.
+
+### Short text in the 1Password prompt
+
+`OPREAD_LABEL` is a template for the prompt, while the overlay and the log keep the full text. The default says which secret, for which command, and who asks, for example `Docker Hub/credential | docker pull alpine | Builder role cleanup`:
+
+```
+{request} | {command|reason} | {claude_session|agent_manager|tmux|zellij|screen|started_by|script}
+```
+
+ `op-wrapper.py` uses the default when the overlay is on.
+
+The fields are `request`, `reason`, and one for each `Label: value` line of the message, in lower case with underscores: `script`, `command`, `folder`, `claude_session`, `agent_manager`, `tmux`. `{a|b}` is the first one that has a value. A field without a value is left out. Each field except `request` is cut at 50 characters, and the whole text at 160.
+
+The drop-in uses it for `op read` when `OPREAD_LABEL` is set or the file `~/.config/op-wrapper/label` exists. The file contains the template; an empty file means the default. Only `--account` and `--no-newline` are supported there. Other commands and flags show the overlay only. The label needs a brief invisible window in its own session for each read. 1Password approves per session, so **every labeled read asks for approval**, even right after another one. Without the label, reads from one terminal session can share an approval.
 
 ## Flag reference
 

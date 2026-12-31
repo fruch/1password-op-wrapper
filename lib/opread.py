@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import warnings
 
 # This distinctive CLI help-banner text identifies the PATH-selected command because --version alone does not identify its vendor; it is a sanity check, not cryptographic proof, and can be spoofed.
 OP_IDENTITY = "1password cli brings 1password to your terminal."
@@ -35,6 +36,11 @@ _SAFE_CHILD_DIAGNOSTICS = {
     _GTK_UNAVAILABLE: _GTK_BINDINGS_ERROR,
     _NO_DISPLAY: "cannot connect to graphical session",
 }
+# Which secret, for which command, and who asks. {a|b} is the first one that has a value.
+DEFAULT_LABEL = ("{request} | {command|reason} | "
+                 "{claude_session|agent_manager|tmux|zellij|screen|started_by|script}")
+_LABEL_LENGTH = 160
+_LABEL_FIELD_LENGTH = 50
 _MESSAGE_LINES = 8
 _MESSAGE_LINE_LENGTH = 300
 _MESSAGE_HOOK_TIMEOUT = 2
@@ -222,6 +228,8 @@ def gui(reference, label, op_path, *, vault=None, account=None, operation=None):
     if operation == _FIELD:
         validate_reference(reference)
         command = [op_path, "read", reference]
+        if os.environ.pop("_OPREAD_NO_NEWLINE", None):
+            command.append("--no-newline")
     else:
         _validate_json_request(operation, reference, vault, account)
         if operation == _ITEM_GET:
@@ -257,7 +265,9 @@ def gui(reference, label, op_path, *, vault=None, account=None, operation=None):
         from gi.repository import GdkX11
 
         if isinstance(Gdk.Display.get_default(), GdkX11.X11Display):
-            window.set_wmclass(identity, identity)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)  # Keep it out of the caller's stderr.
+                window.set_wmclass(identity, identity)
     except (ImportError, AttributeError, TypeError):
         pass
     window.add(Gtk.Label(label="opread 1Password CLI request window"))
@@ -822,6 +832,25 @@ def _validate_json_request(operation, reference, vault, account):
         _validate_selector(account, "ACCOUNT")
 
 
+def short_label(template, request, text):
+    """Fill the template with {request}, {reason}, and one field per "Label: value" line of text."""
+    def shorten(value, length):
+        return value if len(value) <= length else value[:length - 1].rstrip() + "\u2026"
+
+    fields = {"request": request}
+    for line in (text or "").splitlines():
+        label, separator, value = line.partition(": ")
+        if separator and re.fullmatch(r"[A-Z][A-Za-z -]{0,19}", label):
+            fields.setdefault(re.sub("[ -]", "_", label.lower()), value)
+        else:
+            fields.setdefault("reason", line)
+    label = re.sub(r"\{([a-z_|]+)\}",
+                   lambda match: next((fields[name] if name == "request" else shorten(fields[name], _LABEL_FIELD_LENGTH)
+                                       for name in match[1].split("|") if fields.get(name)), ""), template)
+    label = re.sub(r"\|( \|)+", "|", " ".join(label.split())).strip(" :|,-") or request
+    return shorten(label, _LABEL_LENGTH)
+
+
 def _message_lines(text):
     """Bound caller-supplied text and drop characters that could disguise the label."""
     lines = ("".join(c for c in line if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Zl", "Zp")).strip()
@@ -931,6 +960,10 @@ def _run_gui_child(context, args, env, *, inherit_stderr):
             descriptors.callback(os.close, writer)
             env[_GUI_DIAGNOSTIC_FD] = str(writer)
             pass_fds = (writer,)
+        # On GNOME, 1Password shows the label only for an X11 window whose process leads its own session.
+        # It also approves per session, so every labeled request asks again.
+        if env.get("DISPLAY"):
+            env.setdefault("GDK_BACKEND", "x11")
         child = context.spawn(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=stderr, start_new_session=True, env=env, pass_fds=pass_fds)
         collected = context.collect(child)
@@ -1009,7 +1042,11 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
                       file=sys.stderr)
             raise OpreadError(2)
 
-        label = named(label, env)
+        full_label = label = named(label, env)
+        template = env.get("OPREAD_LABEL") or (DEFAULT_LABEL if env.get("OPREAD_OVERLAY") == "1" else None)
+        if template:
+            # The overlay and the log keep the full text.
+            label = short_label(template, named(request, env), named(reason or "", env))
         identity = desktop_identity(label)
         op_path, _op_version = resolve_op(env, _context=context)
         context.check()
@@ -1029,7 +1066,7 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
         shutil.copyfile(source_python, executable)
         context.check()
         os.chmod(executable, 0o700)
-        log_request(label, env)
+        log_request(full_label, env)
         child_env = {k: v for k, v in env.items() if not k.startswith("PYTHON")}
         child_env["PYTHONHOME"] = python_home
         child_env["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true"

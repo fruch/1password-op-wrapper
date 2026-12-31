@@ -1,8 +1,10 @@
 """Drop-in replacement for op: show what is requested, then become the real op.
 
 The real op replaces this process, so arguments, stdin, output, exit status, and the terminal session that
-1Password approves all stay the same. For that reason the prompt itself keeps its usual text, and the
-request is described by the overlay. Everything before the exec is best effort.
+1Password approves all stay the same. The prompt itself keeps its usual text, and the request is described
+by the overlay. Everything before the exec is best effort.
+
+With a label template, a plain "op read" goes through opread.py instead, which also puts a short text in the prompt.
 """
 import os
 import re
@@ -121,11 +123,15 @@ def start_overlay(title, text, queue):
         os._exit(1)
 
 
-def announce(args, env):
-    names, hook = os.path.join(CONFIG, "names"), os.path.join(CONFIG, "message-hook")
-    env.setdefault("OPREAD_NAMES", names)
+def set_defaults(env):
+    hook = os.path.join(CONFIG, "message-hook")
+    env.setdefault("OPREAD_NAMES", os.path.join(CONFIG, "names"))
     env.setdefault("OPREAD_MESSAGE_HOOK", hook if os.access(hook, os.X_OK) else EXAMPLE_HOOK)
     env.setdefault("OPREAD_LOG", os.path.expanduser("~/.local/state/op-wrapper.log"))
+
+
+def announce(args, env):
+    set_defaults(env)
     context = opread._ReadContext()
     messages = opread._caller_messages(env, context)
     title = opread.named(describe(args), env)
@@ -136,6 +142,64 @@ def announce(args, env):
     except opread.OpreadTimeoutError:
         pass  # Show the request anyway.
     start_overlay(title, "\n".join(messages), context.queue)
+
+
+def labeled_read(args):
+    """Return (reference, account, no_newline) if opread.py supports this command, else None."""
+    if args[:1] != ["read"]:
+        return None
+    references, account, no_newline = [], None, False
+    remaining = iter(args[1:])
+    for arg in remaining:
+        if arg == "--account":
+            account = next(remaining, None)
+        elif arg.startswith("--account="):
+            account = arg.partition("=")[2]
+        elif arg in ("-n", "--no-newline"):
+            no_newline = True
+        elif arg.startswith("op://"):
+            references.append(arg)
+        else:
+            return None
+    return (references[0], account, no_newline) if len(references) == 1 else None
+
+
+def label_template(env):
+    """The template if labeled prompts are on: OPREAD_LABEL, or the label file. An empty file means the default."""
+    if "OPREAD_LABEL" in env:
+        return env["OPREAD_LABEL"] or None
+    try:
+        with open(os.path.join(CONFIG, "label"), encoding="utf-8") as file:
+            return file.read().strip() or opread.DEFAULT_LABEL
+    except (OSError, ValueError):
+        return None
+
+
+def read_with_label(request, template, real):
+    """Run the read through the labeled prompt. Return the exit status, or None to use the plain op."""
+    reference, account, no_newline = request
+    if os.path.basename(real) != "op" or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return None
+    before = dict(os.environ)
+    set_defaults(os.environ)
+    os.environ.update(OPREAD_OVERLAY="1", OPREAD_QUEUE="1", OPREAD_LABEL=template,
+                      PATH=os.path.dirname(real) + os.pathsep + os.environ.get("PATH", os.defpath))
+    if account:
+        os.environ["OP_ACCOUNT"] = account
+    if no_newline:
+        os.environ["_OPREAD_NO_NEWLINE"] = "1"
+    try:
+        output = opread._cli_read(reference)
+    except opread.OpreadError as error:
+        # These come from the wrapper (bad setup, no GTK, no display). op itself fails with 1.
+        if error.returncode not in (2, 69, 70):
+            return error.returncode
+        os.environ.clear()
+        os.environ.update(before)
+        return None
+    sys.stdout.buffer.write(output)
+    sys.stdout.buffer.flush()
+    return 0
 
 
 def wants_card(args, env):
@@ -153,8 +217,16 @@ def main():
     # Set by opread.py, which already describes the request itself.
     nested = os.environ.pop("_OPREAD_NESTED", None)
     if not nested and wants_card(args, os.environ):
+        request, template = labeled_read(args), label_template(os.environ)
         try:
+            if request and template:
+                status = read_with_label(request, template, real)
+                if status is not None:
+                    return status
             announce(args, dict(os.environ))
+        except BrokenPipeError:
+            opread.neutralize_stdout()
+            return 141
         except KeyboardInterrupt:
             return 130
         except Exception:

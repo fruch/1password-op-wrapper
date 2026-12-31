@@ -37,6 +37,32 @@ class DescribeTests(unittest.TestCase):
                              "GIVE SECRETS TO make: item > key, other > key")
 
 
+class CallerMessageTests(unittest.TestCase):
+    def test_command_paths_are_short_and_secrets_masked(self):
+        typed = "/usr/bin/aws -C /a/b/project/ ./x/run.py token=hunter2 https://h/a/b op://v/i/f a/b"
+        # The shape of a command line started by Claude Code. The nearest one is used.
+        shell = f"# shell-snapshots eval '{typed}' < /dev/null\n\"{ROOT}/examples/caller-message\"\ntrue"
+        output = subprocess.run(["bash", "-c", shell], env={"PATH": os.defpath, "HOME": "/nonexistent"},
+                                capture_output=True, text=True, timeout=30).stdout
+        self.assertEqual(output.splitlines()[0],
+                         "Command: aws -C project run.py token=*** https://h/a/b op://v/i/f a/b")
+
+
+class LabelTests(unittest.TestCase):
+    def test_only_plain_reads_are_labeled(self):
+        for command, expected in (
+            ("read op://v/i/f", ("op://v/i/f", None, False)),
+            ("read --account a --no-newline op://v/i/f", ("op://v/i/f", "a", True)),
+            ("read op://v/i/f -n --account=a", ("op://v/i/f", "a", True)),
+            ("read op://v/i/f --out-file x", None),
+            ("read op://v/i/f op://v/i/g", None),
+            ("read", None),
+            ("item get x", None),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(dropin.labeled_read(command.split()), expected)
+
+
 class ExecTests(unittest.TestCase):
     """Run the real script against a fake op, without a display."""
 
@@ -60,13 +86,16 @@ class ExecTests(unittest.TestCase):
     def test_becomes_the_real_op(self):
         pid, output, errors, status = self.run_op("read", "op://v/my item/key")
         self.assertEqual((output, errors, status), (f"{pid} 2 op://v/my item/key\ninput", "", 7))
-        self.assertRegex(self.log.read_text(), r"READ SECRET: my item > key \(vault v\) \| why \| Started by: ")
+        self.assertRegex(self.log.read_text(), r"READ SECRET: my item > key \(vault v\) \| why \| Command: .* \| Started by: ")
 
     def test_stays_out_of_the_way(self):
         for args, env in ((["--version"], {}), (["read", "x"], {"_OPREAD_NESTED": "1"}), (["read", "x"], {"OPREAD_OVERLAY": "0"})):
             with self.subTest(args=args, env=env):
                 self.assertEqual(self.run_op(*args, **env)[3], 7)
                 self.assertFalse(self.log.exists())
+
+    def test_label_without_a_display_uses_the_plain_op(self):
+        self.assertEqual(self.run_op("read", "op://v/i/f", OPREAD_LABEL="{request}")[2:], ("", 7))
 
     def test_broken_setup_does_not_stop_op(self):
         started = time.monotonic()

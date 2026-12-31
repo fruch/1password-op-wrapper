@@ -38,6 +38,7 @@ window { background: #fff4ce; border: 3px solid #b45309; }
 label { color: #1c1917; font-size: 15px; }
 label.title { font-size: 21px; font-weight: bold; }
 label.key { color: #78350f; font-weight: bold; }
+label.command { font-weight: bold; }
 """
 
 
@@ -111,7 +112,8 @@ def build(title, rows, width, position):
     def add(text, style, lines, column, row, span=1):
         label = Gtk.Label(label=text, xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
                           lines=lines, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True)
-        label.get_style_context().add_class(style)
+        for name in style.split():
+            label.get_style_context().add_class(name)
         grid.attach(label, column, row, span, 1)
 
     add(title, "title", 2, 0, 0, 2)
@@ -119,7 +121,7 @@ def build(title, rows, width, position):
         key_label = Gtk.Label(label=key, xalign=0, yalign=0)
         key_label.get_style_context().add_class("key")
         grid.attach(key_label, 0, number, 1, 1)
-        add(value, "value", 2, 1, number)
+        add(value, "value " + "-".join(key.lower().split()), 2, 1, number)
     window = Gtk.Window(type=Gtk.WindowType.POPUP)
     window.add(grid)
     window.set_size_request(width, -1)

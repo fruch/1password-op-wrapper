@@ -4,9 +4,9 @@ When a script or an AI agent uses the 1Password CLI (`op`), 1Password asks you t
 
 ```
 READ SECRET: AWS Access Key > secret access key (vault Employee)
+Command          aws ec2 describe-instances
 Claude session   Builder role cleanup
 Script           aws-op-creds < aws
-Command          aws ec2 describe-instances
 Folder           ~/projects/infra
 ```
 
@@ -71,6 +71,7 @@ All files are in `~/.config/op-wrapper/`:
 | `names` | One `ID NAME` pair per line. Shows names instead of 26-character IDs. |
 | `overlay.ini` | Width, position, row order, row names, hidden rows, and wording. Start from `python3 ~/.local/share/1password-op-wrapper/lib/overlay.py --print-config`. |
 | `overlay.css` | Colors and fonts. |
+| `label` | Turns on a short text inside the 1Password prompt for `op read`. Holds a template such as `{request} for {command}`. An empty file uses the default: the secret, the command, and who asks. Every such read then needs its own approval. See the [README](README.md#short-text-in-the-1password-prompt). |
 | `message-hook` | Your own executable. It replaces the built-in rows; each `Label: value` line it prints becomes a row. |
 
 To see a change: `/usr/bin/python3 ~/.local/share/1password-op-wrapper/lib/overlay.py --preview`

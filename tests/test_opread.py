@@ -470,6 +470,29 @@ class OpreadTests(unittest.TestCase):
         self.assertEqual(self.label_with_messages({"OPREAD_MESSAGE": "step 2"}), "item/key: backup | step 2")
         self.assertEqual(self.label_with_messages({"OPREAD_MESSAGE": "step 2"}, reason=None), "item/key: step 2")
 
+    def test_short_label(self):
+        text = "nightly backup\nstep 2\nClaude session: Role cleanup\nScript: aws-op-creds < aws"
+        for template, given, expected in (
+            (opread.DEFAULT_LABEL, text, "item/key | nightly backup | Role cleanup"),
+            (opread.DEFAULT_LABEL, text + "\nCommand: aws s3 ls", "item/key | aws s3 ls | Role cleanup"),
+            (opread.DEFAULT_LABEL, "Script: deploy.sh", "item/key | deploy.sh"),
+            (opread.DEFAULT_LABEL, "Command: " + "x" * 500, "item/key | " + "x" * 49 + "\u2026"),
+            (opread.DEFAULT_LABEL, "", "item/key"),
+            ("{reason} ({claude_session})", text, "nightly backup (Role cleanup)"),
+            ("{unknown}", text, "item/key"),
+            ("{reason}", "{request}", "{request}"),
+        ):
+            with self.subTest(template=template, given=given):
+                self.assertEqual(opread.short_label(template, "item/key", given), expected)
+        self.assertEqual(len(opread.short_label("{request}", "x" * 500, "")), 160)
+
+    def test_label_template_applies_to_the_prompt_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory, "log")
+            env = {"OPREAD_MESSAGE": "step 2\nScript: deploy.sh", "OPREAD_LOG": str(log), "OPREAD_LABEL": "{script} wants {request}"}
+            self.assertEqual(self.label_with_messages(env), "deploy.sh wants item/key")
+            self.assertIn("item/key: backup | step 2 | Script: deploy.sh", log.read_text())
+
     def test_message_hook_lines_follow_the_message(self):
         label = self.label_with_messages({"OPREAD_MESSAGE": "step 2", "PATH": os.defpath}, hook="echo one; echo; echo two")
         self.assertEqual(label, "item/key: backup | step 2 | one | two")
@@ -483,6 +506,17 @@ class OpreadTests(unittest.TestCase):
         self.assertEqual(self.label_with_messages({}, hook="echo partial; exit 3"), "item/key: backup")
         with mock.patch.object(opread, "_MESSAGE_HOOK_TIMEOUT", 0.2):
             self.assertEqual(self.label_with_messages({"PATH": os.defpath}, hook="echo partial; sleep 30"), "item/key: backup")
+
+    def test_helper_uses_an_x11_window_in_its_own_session(self):
+        for given, expected in (({"DISPLAY": ":0"}, "x11"), ({}, None),
+                                ({"DISPLAY": ":0", "GDK_BACKEND": "wayland"}, "wayland")):
+            context = mock.Mock()
+            context.spawn.return_value.returncode = 0
+            context.collect.return_value = (b"value", b"")
+            opread._run_gui_child(context, ["helper"], dict(given), inherit_stderr=True)
+            options = context.spawn.call_args.kwargs
+            self.assertTrue(options["start_new_session"])
+            self.assertEqual(options["env"].get("GDK_BACKEND"), expected)
 
     @contextlib.contextmanager
     def fake_gui(self):
