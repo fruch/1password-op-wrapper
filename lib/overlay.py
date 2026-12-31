@@ -30,9 +30,9 @@ position = top
 [wording]
 # READ SECRET = Read a secret
 """
-SAMPLE = ("READ SECRET: AWS Access Key > secret access key (vault Employee)",
-          "Claude session: Builder role cleanup\nAgent-manager: infra \u00b7 builder-role\nScript: aws-op-creds < aws\n"
-          "Command: aws ec2 describe-instances\nFolder: ~/projects/infra")
+SAMPLE = ("READ SECRET: Docker Hub > credential (vault Employee)",
+          "Claude session: Update base images\nAgent-manager: infra \u00b7 base-images\nScript: docker-credential-op < docker\n"
+          "Command: docker pull alpine:latest\nFolder: ~/projects/infra")
 STYLE = """
 window { background: #fff4ce; border: 3px solid #b45309; }
 label { color: #1c1917; font-size: 15px; }
