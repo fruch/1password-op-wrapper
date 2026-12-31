@@ -184,6 +184,18 @@ def display_label(reference, reason=None, *, item_title=None):
     return path + (": " + reason if reason is not None else "")
 
 
+def named(text, env):
+    """Replace 1Password IDs using the OPREAD_NAMES file ("ID NAME" lines). Best effort."""
+    try:
+        with open(env["OPREAD_NAMES"], encoding="utf-8") as file:
+            lines = file.read().splitlines()
+    except (KeyError, OSError, ValueError):
+        return text
+    names = dict(line.split(None, 1) for line in lines
+                 if line.isprintable() and re.fullmatch(r"[a-z0-9]{26} +\S.*", line))
+    return re.sub(r"(?<![A-Za-z0-9])[a-z0-9]{26}(?![A-Za-z0-9])", lambda match: names.get(match[0], match[0]), text)
+
+
 def desktop_identity(label):
     # Use the same ASCII-safe characters as the original reason-based identity.
     # Bound the combined reference and reason independently of reason validation.
@@ -981,6 +993,8 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
                       file=sys.stderr)
             raise OpreadError(2)
 
+        label = named(label, env)
+        identity = desktop_identity(label)
         op_path, _op_version = resolve_op(env, _context=context)
         context.check()
         if env.get("OPREAD_QUEUE") == "1":

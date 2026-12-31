@@ -110,6 +110,16 @@ Several scripts or agents can ask at once, and it is then hard to tell which pro
 - The GUI helper uses a transparent, undecorated window in the graphical session. The Linux Wayland/Sway path has been exercised; X11 has not been verified live.
 - `make check` probes the CLI and runtime without reading credentials. `make test` runs offline tests.
 
+## Names instead of IDs
+
+Scripts often use references such as `op://vault/<26-character ID>/<ID>`, which say nothing in a prompt. Point `OPREAD_NAMES` at a file with one `ID NAME` pair per line to show names in the label:
+
+```
+abcdefghijklmnopqrstuvwxyz AWS Access Key
+```
+
+`op` still receives the original reference. The names are only as correct as the file, and like the rest of the label they appear in process and desktop metadata. A missing file changes nothing.
+
 ## TODO
 
 - [ ] Explore making the helper window less visible (hidden, floating, or 1×1), or document window-manager support.
