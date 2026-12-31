@@ -70,6 +70,15 @@ class OpreadTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "not identified as 1Password"):
                     REAL_RESOLVE_OP()
 
+    def test_request_log_has_the_label_and_not_the_secret(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(opread, "_run_gui_child", return_value=b"top-secret-value"):
+            log = Path(directory) / "log"
+            for path in (log, log, Path(directory) / "missing" / "log"):
+                opread.read("op://vault/item/key", "backup", env={"OPREAD_LOG": str(path)})
+            self.assertRegex(log.read_text(), r"\A(\d{4}-\d\d-\d\d [\d:]{8} \[\d+\] item/key: backup\n){2}\Z")
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+
     def test_resolver_reports_missing_cli(self):
         with mock.patch.dict(opread.os.environ, {"PATH": ""}, clear=False):
             with self.assertRaisesRegex(RuntimeError, "cannot find executable 'op'"):

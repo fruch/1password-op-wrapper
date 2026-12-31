@@ -88,6 +88,10 @@ Screenshots use made-up references (`op://private/item/key` for `op read` and `o
 - [ ] Provide a thin, transparent wrapper that can replace `op` for existing commands and scripts.
 - [ ] Support existing `op` flags and options.
 
+## Request log
+
+Set `OPREAD_LOG` to a file path to append the time, process ID, and label of every request, whether or not it is approved. The file is created readable only by you. It never contains the secret, but it does contain item paths and reasons. If it cannot be written, the request continues.
+
 ## How it works
 
 - Validates the reference or selectors and optional reason and checks the `op` executable on `PATH`.
