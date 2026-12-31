@@ -3,10 +3,10 @@
 When a script or an AI agent uses the 1Password CLI (`op`), 1Password asks you to approve it without saying what it wants. This tool shows a card at the top of the screen, next to that prompt:
 
 ```
-READ SECRET: AWS Access Key > secret access key (vault Employee)
-Command          aws ec2 describe-instances
-Claude session   Builder role cleanup
-Script           aws-op-creds < aws
+READ SECRET: Docker Hub > credential (vault Employee)
+Command          docker pull alpine:latest
+Claude session   Update base images
+Script           docker-credential-op < docker
 Folder           ~/projects/infra
 ```
 
@@ -57,7 +57,7 @@ tail -f ~/.local/state/op-wrapper.log
 Add one line to a script before it calls `op`:
 
 ```sh
-export OPREAD_MESSAGE='AWS key for the default profile'
+export OPREAD_MESSAGE='Docker Hub login, to pull an image'
 ```
 
 The card then shows it as `Reason`. Do not put secrets in it.
