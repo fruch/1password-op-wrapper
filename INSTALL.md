@@ -26,7 +26,7 @@ The card stays until you approve or cancel. Your scripts keep calling `op` as be
 ## 2. Install
 
 ```sh
-git clone https://github.com/fruch/1password-op-wrapper.git ~/.local/share/1password-op-wrapper
+git clone https://github.com/volker-fr/1password-op-wrapper.git ~/.local/share/1password-op-wrapper
 ~/.local/share/1password-op-wrapper/install.sh
 ```
 
