@@ -35,6 +35,9 @@ _SAFE_CHILD_DIAGNOSTICS = {
     _GTK_UNAVAILABLE: _GTK_BINDINGS_ERROR,
     _NO_DISPLAY: "cannot connect to graphical session",
 }
+_MESSAGE_LINES = 8
+_MESSAGE_LINE_LENGTH = 300
+_MESSAGE_HOOK_TIMEOUT = 2
 _FIELD = "read"
 _ITEM_GET = "item-get"
 _LIST_COMMANDS = {
@@ -791,6 +794,36 @@ def _validate_json_request(operation, reference, vault, account):
         _validate_selector(account, "ACCOUNT")
 
 
+def _message_lines(text):
+    """Bound caller-supplied text and drop characters that could disguise the label."""
+    lines = ("".join(c for c in line if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Zl", "Zp")).strip()
+             for line in text.split("\n"))
+    return [line[:_MESSAGE_LINE_LENGTH] for line in lines if line][:_MESSAGE_LINES]
+
+
+def _caller_messages(env, context):
+    """Extra label lines from the calling scripts. Best effort: the read works without them."""
+    messages = _message_lines(env.get("OPREAD_MESSAGE", ""))
+    hook = env.get("OPREAD_MESSAGE_HOOK")
+    if not hook:
+        return messages
+    child = output = None
+    try:
+        child = context.spawn([hook], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+        output = context.collect(child, time.monotonic() + _MESSAGE_HOOK_TIMEOUT)
+    except (OSError, ValueError, _ProbeTimeout):
+        pass
+    finally:
+        if child is not None:
+            drained = context.cleanup(child)
+    if child is not None and child.returncode == 0:
+        output = output or drained
+        if output:
+            messages += _message_lines(output[0].decode("utf-8", errors="replace"))
+    return messages
+
+
 def _parse_json(output):
     def reject_constant(_value):
         raise ValueError("invalid JSON constant")
@@ -897,6 +930,7 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
                 if reason.startswith("-"):
                     raise ValueError(UNSUPPORTED_ARGUMENTS_ERROR)
                 clean_reason(reason)
+            reason = "\n".join(filter(None, [reason, *_caller_messages(env, context)])) or None
             if item_title is not None:
                 if not isinstance(item_title, str):
                     raise ValueError("invalid item title")
@@ -950,6 +984,7 @@ def _read(reference, reason, env, context, *, vault=None, account=None, operatio
         child_env = {k: v for k, v in env.items() if not k.startswith("PYTHON")}
         child_env["PYTHONHOME"] = python_home
         child_env["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true"
+        label = label.replace("\n", " | ")
         args = [executable, os.path.abspath(__file__)]
         if is_field:
             args += ["--gui-child", reference, label, op_path]

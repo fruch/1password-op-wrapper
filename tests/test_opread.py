@@ -389,6 +389,43 @@ class OpreadTests(unittest.TestCase):
             self.assertEqual(popen.call_args.kwargs["env"]["PYTHONHOME"], opread.select_python_runtime()[1])
             self.assertFalse(os.path.exists(created[0]))
 
+    def label_with_messages(self, env, reason="backup", hook=None):
+        """Return the label given to the GUI helper; hook is the body of a shell script."""
+        labels = []
+
+        def run_gui(_context, args, _env, *, inherit_stderr):
+            labels.append(args[4])
+            return b"secret"
+
+        with tempfile.TemporaryDirectory() as directory:
+            if hook is not None:
+                script = Path(directory) / "hook"
+                script.write_text("#!/bin/sh\n" + hook)
+                script.chmod(0o700)
+                env = {**env, "OPREAD_MESSAGE_HOOK": str(script)}
+            with mock.patch.object(opread, "_run_gui_child", side_effect=run_gui):
+                self.assertEqual(opread.read("op://vault/item/key", reason, env=env), b"secret")
+        return labels[0]
+
+    def test_message_follows_the_reason(self):
+        self.assertEqual(self.label_with_messages({}), "item/key: backup")
+        self.assertEqual(self.label_with_messages({"OPREAD_MESSAGE": "step 2"}), "item/key: backup | step 2")
+        self.assertEqual(self.label_with_messages({"OPREAD_MESSAGE": "step 2"}, reason=None), "item/key: step 2")
+
+    def test_message_hook_lines_follow_the_message(self):
+        label = self.label_with_messages({"OPREAD_MESSAGE": "step 2", "PATH": os.defpath}, hook="echo one; echo; echo two")
+        self.assertEqual(label, "item/key: backup | step 2 | one | two")
+
+    def test_message_is_bounded_and_cannot_disguise_the_label(self):
+        label = self.label_with_messages({"OPREAD_MESSAGE": "a\u202eb\x1bc\n" + "x" * 400 + "\n1" * 9})
+        self.assertEqual(label, "item/key: backup | abc | " + "x" * 300 + " | 1" * 6)
+
+    def test_broken_message_hook_does_not_fail_the_read(self):
+        self.assertEqual(self.label_with_messages({"OPREAD_MESSAGE_HOOK": "/nonexistent"}), "item/key: backup")
+        self.assertEqual(self.label_with_messages({}, hook="echo partial; exit 3"), "item/key: backup")
+        with mock.patch.object(opread, "_MESSAGE_HOOK_TIMEOUT", 0.2):
+            self.assertEqual(self.label_with_messages({"PATH": os.defpath}, hook="echo partial; sleep 30"), "item/key: backup")
+
     @contextlib.contextmanager
     def fake_gui(self):
         window = mock.Mock()
